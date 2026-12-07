@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /app
 
 COPY go.mod go.sum ./
@@ -15,6 +15,6 @@ WORKDIR /app
 
 COPY --from=build /app/simple-rtmp-restreamer .
 
-RUN apk --no-cache add ca-certificates tzdata
+RUN apk --no-cache add ca-certificates tzdata ffmpeg
 
 ENTRYPOINT ["/app/simple-rtmp-restreamer"]

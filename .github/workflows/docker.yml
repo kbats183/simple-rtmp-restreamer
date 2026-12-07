@@ -1,21 +1,47 @@
-name: Publish to github registry
+name: Test and publish
 
-on: push
+on: [push, pull_request]
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  test:
+    name: Go tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Run all tests and reject skips
+        shell: bash
+        run: go test -count=1 -json ./... | python3 -u .github/scripts/check-go-tests.py
+      - name: Test quality alert rules
+        run: >-
+          docker run --rm --network none
+          -v "$PWD/monitoring/prometheus:/rules:ro" -w /rules
+          --entrypoint /bin/promtool prom/prometheus:v3.15.1
+          test rules quality-alerts.test.yml
+
   build:
-    name: Create artifacts from master
-    runs-on: ubuntu-latest
+    name: Publish Docker image
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@master
+        uses: actions/checkout@v7
 
       - name: Log in to the Container registry
         uses: docker/login-action@v2

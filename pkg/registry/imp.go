@@ -2,24 +2,28 @@ package registry
 
 import (
 	"encoding/json"
-	"github.com/kbats183/simple-rtmp-restreamer/pkg/api"
 	"log"
 	"net/url"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/kbats183/simple-rtmp-restreamer/pkg/api"
 )
 
 const (
-	REGESTRY_STORAGE_FILE = "simple-rtmp-restreamer.data.json"
+	REGISTRY_STORAGE_FILE = "simple-rtmp-restreamer.data.json"
 )
 
 type registryImpl struct {
-	keys map[string]*Stream
-	mux  sync.Mutex
+	keys    map[string]*Stream
+	mux     sync.Mutex
+	saveMux sync.Mutex
 }
 
 func (r *registryImpl) GetStreams() ([]*ExternalStream, error) {
+	r.mux.Lock()
+	defer r.mux.Unlock()
 	streams := make([]*ExternalStream, 0, len(r.keys))
 	for _, key := range r.keys {
 		streams = append(streams, key.toExternalStream())
@@ -28,9 +32,11 @@ func (r *registryImpl) GetStreams() ([]*ExternalStream, error) {
 }
 
 func (r *registryImpl) GetStream(keyName string) (*ExternalStream, error) {
-	stream, err := r.GetInternalStream(keyName)
-	if err != nil {
-		return nil, err
+	r.mux.Lock()
+	defer r.mux.Unlock()
+	stream, ok := r.keys[keyName]
+	if !ok {
+		return nil, StreamNotFoundError{}
 	}
 	return stream.toExternalStream(), nil
 }
@@ -41,7 +47,7 @@ func (r *registryImpl) GetInternalStream(keyName string) (*Stream, error) {
 	if key, ok := r.keys[keyName]; ok {
 		return key, nil
 	}
-	return nil, nil
+	return nil, StreamNotFoundError{}
 }
 
 func (r *registryImpl) Update(key *ExternalStream) error {
@@ -49,14 +55,12 @@ func (r *registryImpl) Update(key *ExternalStream) error {
 	if err != nil {
 		return err
 	}
-	r.savePersistent()
-	return nil
+	return r.savePersistent()
 }
 
 func (r *registryImpl) DeleteStream(keyName string) error {
 	r.deleteStream(keyName)
-	r.savePersistent()
-	return nil
+	return r.savePersistent()
 }
 
 func (r *registryImpl) GetStatus(keyName string) (*StreamStatus, error) {
@@ -69,19 +73,23 @@ func (r *registryImpl) GetStatus(keyName string) (*StreamStatus, error) {
 		}
 		return key.status.toStreamStatus(), nil
 	}
-	return nil, StreamNotFound{}
+	return nil, StreamNotFoundError{}
 }
 
-func (r *registryImpl) AddStreamTarget(keyName string, target *api.PushTargetUrl, targetName string) error {
+func (r *registryImpl) AddStreamTarget(keyName string, target *api.PushTargetURL, targetName string) error {
 	err := r.addStreamTarget(keyName, target, targetName)
-	r.savePersistent()
-	return err
+	if err != nil {
+		return err
+	}
+	return r.savePersistent()
 }
 
 func (r *registryImpl) DeleteStreamTarget(keyName string, target string) error {
 	err := r.deleteStreamTarget(keyName, target)
-	r.savePersistent()
-	return err
+	if err != nil {
+		return err
+	}
+	return r.savePersistent()
 }
 
 func (r *registryImpl) UpdateStatus(keyName string, lastFrameTime time.Time, bitrate uint) error {
@@ -95,10 +103,12 @@ func (r *registryImpl) UpdateStatus(keyName string, lastFrameTime time.Time, bit
 		}
 		return nil
 	}
-	return StreamNotFound{}
+	return StreamNotFoundError{}
 }
 
 func (r *registryImpl) GetStreamsStatus() ([]*ExternalStreamInfo, error) {
+	r.mux.Lock()
+	defer r.mux.Unlock()
 	streams := make([]*ExternalStreamInfo, 0, len(r.keys))
 	for _, key := range r.keys {
 		streams = append(streams, key.toExternalStreamInfo())
@@ -106,18 +116,18 @@ func (r *registryImpl) GetStreamsStatus() ([]*ExternalStreamInfo, error) {
 	return streams, nil
 }
 
-func (r *registryImpl) getStreamsList() []*Stream {
-	r.mux.Lock()
-	defer r.mux.Unlock()
-	streams := make([]*Stream, 0, len(r.keys))
-	for _, stream := range r.keys {
-		streams = append(streams, stream)
-	}
-	return streams
-}
+// func (r *registryImpl) getStreamsList() []*Stream {
+// 	r.mux.Lock()
+// 	defer r.mux.Unlock()
+// 	streams := make([]*Stream, 0, len(r.keys))
+// 	for _, stream := range r.keys {
+// 		streams = append(streams, stream)
+// 	}
+// 	return streams
+// }
 
 func (r *registryImpl) loadPersistent() {
-	file, err := os.Open(REGESTRY_STORAGE_FILE)
+	file, err := os.Open(REGISTRY_STORAGE_FILE)
 	if err != nil {
 		log.Printf("Failed to load restreamser registry from file: %v", err)
 		return
@@ -141,37 +151,31 @@ func (r *registryImpl) loadPersistent() {
 	}
 }
 
-func (r *registryImpl) savePersistent() {
-	file, err := os.Create(REGESTRY_STORAGE_FILE)
-	if err != nil {
-		log.Printf("Failed to save restreamser registry file: %v", err)
-		return
-	}
-	defer file.Close()
-
+func (r *registryImpl) savePersistent() error {
+	r.saveMux.Lock()
+	defer r.saveMux.Unlock()
 	streams, err := r.GetStreams()
 	if err != nil {
-		log.Printf("Failed to save restreamser registry file: %v", err)
-		return
+		return err
 	}
-	err = json.NewEncoder(file).Encode(streams)
+	data, err := json.Marshal(streams)
 	if err != nil {
-		log.Printf("Failed to save restreamser registry file: %v", err)
-		return
+		return err
 	}
+	return os.WriteFile(REGISTRY_STORAGE_FILE, data, 0600)
 }
 
-func (r *registryImpl) update(key *Stream) {
-	r.mux.Lock()
-	defer r.mux.Unlock()
-	r.keys[key.Name] = key
-}
+// func (r *registryImpl) update(key *Stream) {
+// 	r.mux.Lock()
+// 	defer r.mux.Unlock()
+// 	r.keys[key.Name] = key
+// }
 
 func (r *registryImpl) updateFromExternal(key *ExternalStream) error {
 	r.mux.Lock()
 	defer r.mux.Unlock()
 	if stream, ok := r.keys[key.Name]; ok {
-		targets := make([]*api.PushTargetUrl, len(key.Targets))
+		targets := make([]*api.PushTargetURL, len(key.Targets))
 		targetNames := make(map[string]string)
 
 		for i, t := range key.Targets {
@@ -179,10 +183,15 @@ func (r *registryImpl) updateFromExternal(key *ExternalStream) error {
 			if err != nil {
 				return err
 			}
-			targets[i] = (*api.PushTargetUrl)(parse)
+			targets[i] = (*api.PushTargetURL)(parse)
 			targetNames[t.URL] = t.Name
 		}
 
+		if key.Webhooks != nil {
+			if err := stream.setWebhooks(key.Webhooks); err != nil {
+				return err
+			}
+		}
 		stream.Targets = targets
 		stream.TargetNames = targetNames
 	} else {
@@ -196,17 +205,15 @@ func (r *registryImpl) updateFromExternal(key *ExternalStream) error {
 }
 
 func (r *registryImpl) deleteStream(keyName string) {
-	if key, ok := r.keys[keyName]; ok {
-		key.Quit()
-	} else {
-		return
-	}
 	r.mux.Lock()
 	defer r.mux.Unlock()
-	delete(r.keys, keyName)
+	if key, ok := r.keys[keyName]; ok {
+		key.Quit()
+		delete(r.keys, keyName)
+	}
 }
 
-func (r *registryImpl) addStreamTarget(keyName string, target *api.PushTargetUrl, targetName string) error {
+func (r *registryImpl) addStreamTarget(keyName string, target *api.PushTargetURL, targetName string) error {
 	r.mux.Lock()
 	defer r.mux.Unlock()
 
@@ -233,7 +240,7 @@ func (r *registryImpl) addStreamTarget(keyName string, target *api.PushTargetUrl
 
 		return nil
 	}
-	return StreamNotFound{}
+	return StreamNotFoundError{}
 }
 
 func (r *registryImpl) deleteStreamTarget(keyName string, target string) error {
@@ -241,7 +248,7 @@ func (r *registryImpl) deleteStreamTarget(keyName string, target string) error {
 	defer r.mux.Unlock()
 
 	if key, ok := r.keys[keyName]; ok {
-		newTargets := make([]*api.PushTargetUrl, 0, len(key.Targets))
+		newTargets := make([]*api.PushTargetURL, 0, len(key.Targets))
 		for _, t := range key.Targets {
 			if t.String() != target {
 				newTargets = append(newTargets, t)
@@ -256,7 +263,7 @@ func (r *registryImpl) deleteStreamTarget(keyName string, target string) error {
 
 		return nil
 	}
-	return StreamNotFound{}
+	return StreamNotFoundError{}
 }
 
 func NewRegistry() Registry {

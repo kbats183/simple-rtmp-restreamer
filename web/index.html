@@ -42,8 +42,30 @@
                             <label for="streamTargets">RTMP Targets (one per line):</label>
                             <textarea id="streamTargets" rows="4" placeholder="rtmp://example.com/live/stream_key"></textarea>
                         </div>
+                        <div class="form-group">
+                            <label for="streamWebhooks">Quality webhook URLs (optional, one per line)</label>
+                            <textarea id="streamWebhooks" rows="2" spellcheck="false" autocomplete="off"></textarea>
+                        </div>
                         <div class="form-actions">
                             <button type="submit" class="btn btn-primary">Create Stream</button>
+                            <button type="button" class="btn btn-secondary cancel-btn">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div id="webhookModal" class="modal">
+            <div class="modal-content">
+                <div class="modal-header"><h3>Quality webhooks</h3><span class="close">&times;</span></div>
+                <div class="modal-body">
+                    <form id="webhookForm">
+                        <div class="form-group">
+                            <label for="webhookUrls">Receiver URLs (one per line)</label>
+                            <textarea id="webhookUrls" rows="4" spellcheck="false" autocomplete="off"></textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary">Save</button>
                             <button type="button" class="btn btn-secondary cancel-btn">Cancel</button>
                         </div>
                     </form>

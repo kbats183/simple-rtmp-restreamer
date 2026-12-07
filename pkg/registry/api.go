@@ -1,9 +1,10 @@
 package registry
 
 import (
-	"github.com/kbats183/simple-rtmp-restreamer/pkg/api"
 	"net/url"
 	"time"
+
+	"github.com/kbats183/simple-rtmp-restreamer/pkg/api"
 )
 
 type Registry interface {
@@ -11,8 +12,9 @@ type Registry interface {
 	GetStream(keyName string) (*ExternalStream, error)
 	GetInternalStream(keyName string) (*Stream, error)
 	Update(key *ExternalStream) error
+	SetWebhooks(keyName string, urls []string) error
 	DeleteStream(keyName string) error
-	AddStreamTarget(keyName string, target *api.PushTargetUrl, targetName string) error
+	AddStreamTarget(keyName string, target *api.PushTargetURL, targetName string) error
 	DeleteStreamTarget(keyName string, target string) error
 	GetStatus(keyName string) (*StreamStatus, error)
 	GetStreamsStatus() ([]*ExternalStreamInfo, error) // should it public?
@@ -25,8 +27,9 @@ type PushTarget struct {
 }
 
 type ExternalStream struct {
-	Name    string       `json:"name"`
-	Targets []PushTarget `json:"targets"`
+	Webhooks []string     `json:"webhooks,omitempty"`
+	Name     string       `json:"name"`
+	Targets  []PushTarget `json:"targets"`
 }
 
 type StreamStatus struct {
@@ -40,10 +43,10 @@ type ExternalStreamInfo struct {
 	Status *StreamStatus `json:"status"`
 }
 
-func (stream *ExternalStream) toRegistryObject() (*Stream, error) {
-	s, err := newStream(stream)
-	return s, err
-}
+// func (stream *ExternalStream) toRegistryObject() (*Stream, error) {
+// 	s, err := newStream(stream)
+// 	return s, err
+// }
 
 func (stream *Stream) toExternalStream() *ExternalStream {
 	targets := make([]PushTarget, len(stream.Targets))
@@ -62,7 +65,7 @@ func (stream *Stream) toExternalStream() *ExternalStream {
 			URL:  targetURL,
 		}
 	}
-	return &ExternalStream{Name: stream.Name, Targets: targets}
+	return &ExternalStream{Name: stream.Name, Targets: targets, Webhooks: stream.WebhookURLs()}
 }
 
 func (status *streamStatus) toStreamStatus() *StreamStatus {
@@ -78,5 +81,6 @@ func (status *streamStatus) toStreamStatus() *StreamStatus {
 
 func (stream *Stream) toExternalStreamInfo() *ExternalStreamInfo {
 	es := stream.toExternalStream()
+	es.Webhooks = nil
 	return &ExternalStreamInfo{ExternalStream: *es, Status: stream.status.toStreamStatus()}
 }

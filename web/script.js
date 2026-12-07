@@ -30,6 +30,8 @@ class RTMPRestreamer {
             }
         });
 
+        document.getElementById('webhookForm').addEventListener('submit', e => this.saveWebhooks(e));
+
         // Form submissions
         document.getElementById('addStreamForm').addEventListener('submit', (e) => this.handleAddStream(e));
         document.getElementById('addTargetForm').addEventListener('submit', (e) => this.handleAddTarget(e));
@@ -71,6 +73,10 @@ class RTMPRestreamer {
                 const streamName = e.target.dataset.streamName;
                 this.deleteStream(streamName);
             });
+        });
+
+        container.querySelectorAll('.edit-webhooks').forEach(btn => {
+            btn.addEventListener('click', () => this.editWebhooks(btn.dataset.streamName));
         });
 
         container.querySelectorAll('.add-target').forEach(btn => {
@@ -134,12 +140,59 @@ class RTMPRestreamer {
                     <button class="btn btn-primary btn-small add-target" data-stream-name="${this.escapeHtml(stream.name || '')}">
                         Add Target
                     </button>
+                    <button class="btn btn-secondary btn-small edit-webhooks" data-stream-name="${this.escapeHtml(stream.name || '')}">Quality webhooks</button>
                     <button class="btn btn-danger btn-small delete-stream" data-stream-name="${this.escapeHtml(stream.name || '')}">
                         Delete Stream
                     </button>
                 </div>
             </div>
         `;
+    }
+
+    async editWebhooks(streamName) {
+        const modal = document.getElementById('webhookModal');
+        const field = document.getElementById('webhookUrls');
+        const save = document.querySelector('#webhookForm button[type=submit]');
+        this.currentStreamName = streamName;
+        modal.style.display = 'block';
+        field.value = '';
+        field.disabled = save.disabled = true;
+        try {
+            const response = await fetch(`${this.apiBase}/${encodeURIComponent(streamName)}`, {cache: 'no-store'});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const stream = await response.json();
+            if (streamName !== this.currentStreamName) return;
+            field.value = (stream.webhooks || []).join('\n');
+            field.disabled = save.disabled = false;
+            field.focus();
+        } catch (error) {
+            if (streamName === this.currentStreamName) this.showError(error.message);
+        }
+    }
+
+    readWebhooks(fieldId) {
+        return document.getElementById(fieldId).value.split('\n').map(s => s.trim()).filter(Boolean);
+    }
+
+    async saveWebhooks(e) {
+        e.preventDefault();
+        const streamName = this.currentStreamName;
+        const urls = this.readWebhooks('webhookUrls');
+        try {
+            const response = await fetch(`${this.apiBase}/${encodeURIComponent(streamName)}/webhooks`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(urls)
+            });
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.error || `HTTP ${response.status}`);
+            }
+            if (streamName === this.currentStreamName) this.closeModals();
+            this.showSuccess('Quality webhooks saved');
+        } catch (error) {
+            this.showError(error.message);
+        }
     }
 
     showAddStreamModal() {
@@ -157,6 +210,7 @@ class RTMPRestreamer {
         document.querySelectorAll('.modal').forEach(modal => {
             modal.style.display = 'none';
         });
+        document.getElementById('webhookUrls').value = '';
         this.currentStreamName = null;
     }
 
@@ -165,6 +219,7 @@ class RTMPRestreamer {
         
         const name = document.getElementById('streamName').value.trim();
         const targetsText = document.getElementById('streamTargets').value.trim();
+        const webhooks = this.readWebhooks('streamWebhooks');
         
         if (!name) {
             this.showError('Stream name is required');
@@ -186,7 +241,8 @@ class RTMPRestreamer {
                 },
                 body: JSON.stringify({
                     name: name,
-                    targets: targets
+                    targets: targets,
+                    webhooks: webhooks.length ? webhooks : undefined
                 })
             });
 

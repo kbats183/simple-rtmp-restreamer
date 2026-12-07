@@ -1,0 +1,6 @@
+# The runtime registry contains private webhook and RTMP URLs.
+*
+!go.mod
+!go.sum
+!cmd/
+!pkg/

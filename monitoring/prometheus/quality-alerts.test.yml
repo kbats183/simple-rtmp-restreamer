@@ -1,0 +1,25 @@
+rule_files:
+  - quality-alerts.yml
+evaluation_interval: 5s
+tests:
+  - interval: 5s
+    input_series:
+      - series: 'restreamer_ingest_audio_silence{job="restreamer",stream="lecture"}'
+        values: '1x12 -1'
+      - series: 'restreamer_ingest_audio_silence{job="restreamer",stream="contest"}'
+        values: '0x13'
+    alert_rule_test:
+      - eval_time: 55s
+        alertname: RestreamerAudioSilence
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: RestreamerAudioSilence
+        exp_alerts:
+          - exp_labels:
+              job: restreamer
+              stream: lecture
+              service: restreamer-quality
+              problem: audio_silence
+      - eval_time: 65s
+        alertname: RestreamerAudioSilence
+        exp_alerts: []
